@@ -12,7 +12,6 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:flutter/services.dart'; // ለ rootBundle
 
-
 import '../models/sale_model.dart';
 
 class DatabaseHelper {
@@ -36,7 +35,9 @@ class DatabaseHelper {
 
   Future _createDB(Database db, int version) async {
     // 1. Customers Table
-    await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE)');
+    await db.execute(
+      'CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE)',
+    );
 
     // 2. Products Table (ከነ ዋጋው)
     await db.execute('''
@@ -83,6 +84,13 @@ class DatabaseHelper {
     });
   }
 
+  //delete customer
+  // 3. ደንበኛን ከዝርዝር ለመሰረዝ (አዲሱ ተግባር)
+  Future<int> deleteCustomer(String name) async {
+    final db = await instance.database;
+    return await db.delete('customers', where: 'name = ?', whereArgs: [name]);
+  }
+
   Future<List<Map<String, dynamic>>> getProducts() async {
     final db = await instance.database;
     return await db.query('products', orderBy: 'name ASC');
@@ -96,7 +104,9 @@ class DatabaseHelper {
   // --- Customer Operations ---
   Future<int> registerCustomer(String name) async {
     final db = await instance.database;
-    return await db.insert('customers', {'name': name}, conflictAlgorithm: ConflictAlgorithm.ignore);
+    return await db.insert('customers', {
+      'name': name,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
   Future<List<String>> getCustomers() async {
@@ -106,7 +116,14 @@ class DatabaseHelper {
   }
 
   // --- Sales Operations ---
-  Future<int> recordSale(String name, int prodId, double qty, double unitPrice, bool paid, String date) async {
+  Future<int> recordSale(
+    String name,
+    int prodId,
+    double qty,
+    double unitPrice,
+    bool paid,
+    String date,
+  ) async {
     final db = await instance.database;
     return await db.insert('sales', {
       'customer_name': name,
@@ -132,19 +149,27 @@ class DatabaseHelper {
 
   Future<List<Sale>> getSalesByCustomer(String name) async {
     final db = await instance.database;
-    final result = await db.rawQuery('''
+    final result = await db.rawQuery(
+      '''
       SELECT s.*, p.name as product_name, p.unit 
       FROM sales s 
       JOIN products p ON s.product_id = p.id 
       WHERE s.customer_name = ?
       ORDER BY s.date DESC
-    ''', [name]);
+    ''',
+      [name],
+    );
     return result.map((json) => Sale.fromMap(json)).toList();
   }
 
   Future<int> updatePaymentStatus(int id, bool isPaid) async {
     final db = await instance.database;
-    return await db.update('sales', {'is_paid': isPaid ? 1 : 0}, where: 'id = ?', whereArgs: [id]);
+    return await db.update(
+      'sales',
+      {'is_paid': isPaid ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   Future<int> deleteSale(int id) async {
@@ -178,14 +203,25 @@ class DatabaseHelper {
       ORDER BY s.date DESC
     ''');
 
-    List<List<dynamic>> rows = [["Date", "Customer", "Product", "Qty", "Total (Birr)", "Paid"]];
+    List<List<dynamic>> rows = [
+      ["Date", "Customer", "Product", "Qty", "Total (Birr)", "Paid"],
+    ];
     for (var r in result) {
-      rows.add([r['date'], r['customer_name'], r['product'], r['quantity'], r['total_price'], r['is_paid'] == 1 ? "YES" : "NO"]);
+      rows.add([
+        r['date'],
+        r['customer_name'],
+        r['product'],
+        r['quantity'],
+        r['total_price'],
+        r['is_paid'] == 1 ? "YES" : "NO",
+      ]);
     }
 
     String csvData = const ListToCsvConverter().convert(rows);
     final dir = await getApplicationDocumentsDirectory();
-    final file = File("${dir.path}/sales_report_${DateTime.now().millisecondsSinceEpoch}.csv");
+    final file = File(
+      "${dir.path}/sales_report_${DateTime.now().millisecondsSinceEpoch}.csv",
+    );
     await file.writeAsString(csvData);
     await Share.shareXFiles([XFile(file.path)], text: 'Sales Report');
   }
@@ -198,11 +234,22 @@ class DatabaseHelper {
         build: (context) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            pw.Text("Inventory Stock Report", style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold)),
+            pw.Text(
+              "Inventory Stock Report",
+              style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold),
+            ),
             pw.SizedBox(height: 20),
             pw.TableHelper.fromTextArray(
               headers: ["Date", "Product", "Quantity"],
-              data: data.map((item) => [item['date'], item['name'], item['qty'].toString()]).toList(),
+              data: data
+                  .map(
+                    (item) => [
+                      item['date'],
+                      item['name'],
+                      item['qty'].toString(),
+                    ],
+                  )
+                  .toList(),
             ),
           ],
         ),
@@ -212,7 +259,10 @@ class DatabaseHelper {
   }
 
   // --- Security ---
-  Future<void> secureAction(BuildContext context, VoidCallback onSuccess) async {
+  Future<void> secureAction(
+    BuildContext context,
+    VoidCallback onSuccess,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
     String? storedPin = prefs.getString('user_pin');
 
@@ -234,7 +284,9 @@ class DatabaseHelper {
               onSuccess();
             } else {
               Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Incorrect PIN")));
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text("Incorrect PIN")));
             }
           },
         ),
@@ -242,84 +294,7 @@ class DatabaseHelper {
     );
   }
 
-  // Future<void> exportSalesToPDF(List<Sale> sales, String title) async {
-  //   final pdf = pw.Document();
-  //   pdf.addPage(
-  //     pw.MultiPage(
-  //       pageFormat: PdfPageFormat.a4,
-  //       build: (context) => [
-  //         pw.Header(level: 0, child: pw.Text(title, style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold))),
-  //         pw.SizedBox(height: 20),
-  //         pw.TableHelper.fromTextArray(
-  //           headers: ["Date", "Customer", "Product", "Qty", "Total (Birr)", "Status"],
-  //           data: sales.map((s) => [
-  //             s.date,
-  //             s.customerName,
-  //             s.productName,
-  //             "${s.quantity} ${s.unit}",
-  //             s.totalPrice.toStringAsFixed(2),
-  //             s.isPaid ? "Paid" : "Unpaid"
-  //           ]).toList(),
-  //         ),
-  //         pw.SizedBox(height: 20),
-  //         pw.Align(
-  //           alignment: pw.Alignment.centerRight,
-  //           child: pw.Text(
-  //             "Total Sum: ${sales.fold(0.0, (sum, item) => sum + item.totalPrice).toStringAsFixed(2)} Birr",
-  //             style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
-  //           ),
-  //         ),
-  //       ],
-  //     ),
-  //   );
-  //   await Printing.layoutPdf(onLayout: (format) async => pdf.save());
-  // }
 
-  Future<void> exportSalesToPDF(List<Sale> sales, String title) async {
-    final pdf = pw.Document();
-
-    // 1. የአማርኛ ፎንቱን ከ Assets መጫን
-    final fontData = await rootBundle.load("assets/fonts/Nyala Regular.ttf");
-    final amharicFont = pw.Font.ttf(fontData);
-
-    pdf.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        // 2. ለገጹ በሙሉ ፎንቱን ማሳወቅ
-        theme: pw.ThemeData.withFont(base: amharicFont),
-        build: (context) => [
-          pw.Header(
-              level: 0,
-              child: pw.Text(title, style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold))
-          ),
-          pw.SizedBox(height: 20),
-          pw.TableHelper.fromTextArray(
-            headers: ["ቀን", "ደንበኛ", "ምርት", "መጠን", "ዋጋ", "ሁኔታ"],
-            data: sales.map((s) => [
-              s.date,
-              s.customerName,
-              s.productName,
-              "${s.quantity} ${s.unit}",
-              s.totalPrice.toStringAsFixed(2),
-              s.isPaid ? "ተከፍሏል" : "ያልተከፈለ"
-            ]).toList(),
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-            cellAlignment: pw.Alignment.centerLeft,
-          ),
-          pw.SizedBox(height: 20),
-          pw.Align(
-            alignment: pw.Alignment.centerRight,
-            child: pw.Text(
-              "ጠቅላላ ድምር፡ ${sales.fold(0.0, (sum, item) => sum + item.totalPrice).toStringAsFixed(2)} ብር",
-              style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    await Printing.layoutPdf(onLayout: (format) async => pdf.save());
-  }
   Future<int> updateSale(Sale sale) async {
     final db = await instance.database;
     return await db.update(
@@ -330,4 +305,25 @@ class DatabaseHelper {
     );
   }
 
+  Future<String> exportToCSVFile(String customerName, List<Sale> sales) async {
+    // የCSV ርዕስ (Header)
+    String csvContent = "Date,Product,Quantity,Unit,Total Price\n";
+
+    double totalDebt = 0;
+    for (var s in sales) {
+      csvContent +=
+          "${s.date},${s.productName},${s.quantity},${s.unit},${s.totalPrice}\n";
+      totalDebt += s.totalPrice;
+    }
+    csvContent += "\nTotal Unpaid,,,,$totalDebt";
+
+    // ፋይሉ የሚቀመጥበትን ቦታ መፈለግ
+    final directory = await getApplicationDocumentsDirectory();
+    final path = "${directory.path}/${customerName}_report.csv";
+    final file = File(path);
+
+    // ፋይሉን መጻፍ
+    await file.writeAsString(csvContent);
+    return path;
+  }
 }
